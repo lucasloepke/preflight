@@ -5,12 +5,14 @@ meant to do, prove it does that without breaking anything, have independent
 reviewers try to break it, fix what survives verification, and leave one
 uniform report comment on the PR.
 
-Status (v0.2.0): everything except screenshot proof and end-to-end runs is
-built under `skills/preflight/` and tested (`node --test test/`). The core
-loop has run end to end on the fixture repo (see *First run*); the scripts
-have run end to end on it through the installed skill. Nothing has run on a
-real PR yet — that, and the evaluation baseline, are next. What remains is
-under *Build steps*.
+Status (v0.3.0): everything except end-to-end runs through the live app is
+built under `skills/preflight/` and tested (`node --test test/`): the core
+loop, checks against the base, behaviour proof, opt-in screenshots
+(`--screenshots`), redaction, suppressions, `--lite` and `--update`. Every
+mode has run against GitHub on a private sandbox repo (`eval/results/`). Not
+yet: a run on a real PR in a real repo, and the evaluation baseline (runner,
+more fixture branches, several runs each), which decides the open tuning
+questions. What remains is under *Build steps*.
 
 **Shape.** A core loop — intent brief, test check, partitioned parallel
 reviewers, per-finding skeptic, triage, fresh-agent fix verification, state
