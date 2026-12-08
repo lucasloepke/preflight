@@ -28,6 +28,7 @@ test('parseFailures reads TAP, spec, jest, pytest and go output; strips roots', 
   assert.deepEqual(parseFailures('✖ adds up (1.2ms)\n', []), ['adds up'])
   assert.deepEqual(parseFailures('  ✕ renders (12 ms)\n', []), ['renders'])
   assert.deepEqual(parseFailures('FAILED tests/test_x.py::test_y - assert\n', []), ['tests/test_x.py::test_y'])
+  assert.deepEqual(parseFailures('FAILED [F013] tests/test_x.py::Class::test_y - assert\n', []), ['tests/test_x.py::Class::test_y'])
   assert.deepEqual(parseFailures('--- FAIL: TestThing (0.00s)\n', []), ['TestThing'])
   assert.deepEqual(parseFailures('not ok 1 - /r/oot/test/a.test.js\n', ['/r/oot']), ['test/a.test.js'])
   assert.equal(parseFailures('Error: something broke\n', []), null)

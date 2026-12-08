@@ -26,7 +26,7 @@ const PATTERNS = [
   /^\s*not ok \d+ - (.+?)\s*$/,                          // TAP (node --test piped)
   /^\s*✖ (.+?)(?: \([\d.]+\s*m?s\))?\s*$/,               // node --test spec reporter
   /^\s*[✕×] (.+?)(?: \(\d+(?:\.\d+)?\s*m?s\))?\s*$/,     // Jest, Vitest
-  /^(?:FAILED|ERROR) (\S+)/,                             // pytest -rfE / summary
+  /^(?:FAILED|ERROR)\s+(?:\[[^\]]*\]\s+)*(\S+)/,         // pytest summary; skips marker tokens like [F013]
   /^\s*--- FAIL: (\S+)/,                                 // go test
   /^test (\S+) \.\.\. FAILED$/,                          // cargo test
   /^rspec (\.\/\S+)/                                     // rspec
@@ -36,7 +36,7 @@ const PASS_PATTERNS = [
   /^\s*ok \d+ - (.+?)\s*$/,                              // TAP
   /^\s*✔ (.+?)(?: \([\d.]+\s*m?s\))?\s*$/,               // node --test spec reporter
   /^\s*✓ (.+?)(?: \(\d+(?:\.\d+)?\s*m?s\))?\s*$/,        // Jest, Vitest
-  /^(\S+::\S+) PASSED/,                                  // pytest -v
+  /^(?:\[[^\]]*\]\s+)*(\S+::\S+) PASSED/,               // pytest -v
   /^\s*--- PASS: (\S+)/,                                 // go test -v
   /^test (\S+) \.\.\. ok$/                               // cargo test
 ]
@@ -212,8 +212,13 @@ function main(argv) {
     const pre = commands.filter(c => c.result === 'Pre-existing')
     const flaky = commands.filter(c => c.result === 'Flaky')
     const notes = []
-    if (failed.length) notes.push(`failing: ${failed.map(c => `\`${c.cmd}\``).join(', ')}`)
-    if (pre.length) notes.push(`pre-existing failures (also fail on base): ${pre.map(c => `\`${c.cmd}\``).join(', ')}`)
+    // Name the tests, not the command: the reader needs them to judge "pre-existing".
+    const names = (list, key) => {
+      const all = list.flatMap(c => (c[key] && c[key].length ? c[key].filter(t => !t.startsWith('(')) : [`\`${c.cmd}\``]))
+      return all.length > 6 ? `${all.slice(0, 6).join(', ')} (+${all.length - 6} more)` : all.join(', ')
+    }
+    if (failed.length) notes.push(`failing: ${names(failed, 'regressions')}`)
+    if (pre.length) notes.push(`pre-existing (also fail on base): ${names(pre, 'preExisting')}`)
     if (flaky.length) notes.push(`flaky: ${flaky.map(c => (c.flaky.length ? c.flaky.join(', ') : `\`${c.cmd}\``)).join('; ')}`)
     const tests = { result: failed.length ? 'Fail' : 'Pass', label: `local ${opt.cmd.map(c => `\`${c}\``).join(', ')}`, notes: notes.join('; ') }
     const unknownBase = failed.some(c => !c.base)

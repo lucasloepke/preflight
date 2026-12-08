@@ -13,6 +13,7 @@ fixes what survives, and leaves one report comment on the PR.
 /preflight 123 --update     # after new pushes: re-check open findings, review only what is new
 /preflight --screenshots    # also capture before/after screenshots of visual changes (off by default)
 /preflight --lite           # quick look: one reviewer, no skeptics or fixes; still posts the report (labelled lite)
+/preflight --proof          # also show proof in the report: changed tests fail on the base, pass on the head
 ```
 
 ## What it does to your repo and PR
@@ -34,11 +35,15 @@ Everything bound for GitHub is redacted first: tokens, keys, cookies, auth
 headers, secret assignments, emails and home paths are masked. On a public
 repo the comment is public.
 
-The comment carries a verdict (✅ Ready for review · 🟡 Ready with open
-items · ⛔ Not ready), the confirmed intent, a checks table (tests,
-regression vs base, proof), every Blocking and Important finding with the
-skeptic's verdict and its status, what was not verified, and a hidden state
-block so the next run remembers what was decided.
+The comment opens with a verdict (✅ Ready for review · 🟡 Ready with open
+items · ⛔ Not ready) and one sentence — "2 blocking and 1 important bugs
+found — all fixed." — then a table of findings by severity and outcome
+(found, fixed, deferred, declined, open) and anything that was not verified.
+Below that: each Blocking and Important finding with its status, the intent
+with each acceptance criterion marked covered or not, the checks one line
+each, and a hidden state block so the next run remembers what was decided.
+Proof (changed tests failing on the base and passing on the head) is added
+with `--proof`.
 
 **Lite runs (`--lite`).** For trying it out or a quick look: the drafted brief
 is used without asking, one reviewer runs, and there are no skeptics, tests,

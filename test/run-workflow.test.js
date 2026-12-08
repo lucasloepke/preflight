@@ -89,3 +89,23 @@ test('missing required args are refused', () => {
   assert.notEqual(r.status, 0)
   assert.match(r.stderr.toString(), /repoRoot/)
 })
+
+test('pending entries carry the exact agent prompt; --wait follows agents already started', async () => {
+  const { drive, runDir, answer } = setup()
+  const first = drive()
+  assert.match(first.out.pending[0].agentPrompt, /^Read the file .*does-it-work\.md and carry out the instructions in it exactly\. It is your whole task\.$/)
+  // the "agents" answer a moment later, while the driver waits
+  const { spawn } = require('node:child_process')
+  const late = spawn('bash', ['-c', `sleep 1; echo '{"attacksTried":[],"findings":[]}' > "${runDir}/answers/does-it-work.json"; echo '{"attacksTried":[],"findings":[]}' > "${runDir}/answers/honest-and-maintainable.json"`])
+  const r = drive('--wait', '20')
+  await new Promise(res => late.on('exit', res))
+  assert.equal(r.out.status, 'done')
+})
+
+test('--wait gives up after its timeout and says what is still missing', () => {
+  const { drive } = setup()
+  drive()
+  const r = drive('--wait', '1')
+  assert.equal(r.out.status, 'pending')
+  assert.deepEqual(r.out.stillWaiting.sort(), ['does-it-work', 'honest-and-maintainable'])
+})
