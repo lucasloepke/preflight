@@ -130,7 +130,13 @@ done
 # --- CI, linked issue, prior state (PR only) -----------------------------------
 PRIOR_COMMENT=""
 if [[ -n "$NUMBER" ]]; then
-  gh pr checks "$NUMBER" --json name,state,bucket,link >"$OUT/checks.json" 2>/dev/null || rm -f "$OUT/checks.json"
+  # gh exits 1 when a check failed and 8 while checks are pending, so the exit
+  # code says nothing about whether checks exist: keep the output if it is JSON.
+  gh pr checks "$NUMBER" --json name,state,bucket,link >"$OUT/checks.json" 2>/dev/null || true
+  CHECKS=$(node -e '
+    try { const a = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.stdout.write(String(Array.isArray(a) ? a.length : 0)) }
+    catch { process.stdout.write("0") }' "$OUT/checks.json")
+  [[ "$CHECKS" -gt 0 ]] || rm -f "$OUT/checks.json"
 
   ISSUE=$(gh pr view "$NUMBER" --json body --jq .body 2>/dev/null |
     grep -oiE '(clos|fix|resolv)(e|es|ed)?:? +#[0-9]+' | head -1 | grep -oE '[0-9]+$' || true)
@@ -154,7 +160,7 @@ fi
 DIRTY=no; [[ -n "$(git status --porcelain)" ]] && DIRTY=yes
 if [[ -z "$NUMBER" ]]; then CI=none
 elif [[ "$PUSHED_SHA" != "$HEAD_SHA" ]]; then CI=stale
-elif [[ -s "$OUT/checks.json" && "$(tr -d '[:space:]' <"$OUT/checks.json")" != "[]" ]]; then CI=current
+elif [[ "${CHECKS:-0}" -gt 0 ]]; then CI=current
 else CI=none; fi
 
 {
@@ -169,6 +175,7 @@ else CI=none; fi
   echo "pushedSha: ${PUSHED_SHA:-none}"
   echo "diffFrom: $FROM"
   echo "ci: $CI"
+  echo "ciChecks: ${CHECKS:-0}"
   echo "dirty: $DIRTY"
   echo "changedLines: $CHANGED_LINES"
   echo "prodFiles: $(grep -c '' "$OUT/files-prod.txt" || true)"

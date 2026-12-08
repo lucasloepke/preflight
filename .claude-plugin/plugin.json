@@ -1,6 +1,6 @@
 {
   "name": "preflight",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Multi-agent review of your pull request: confirm intent, run checks against the base, have independent reviewers and a skeptic try to break it, fix what survives, and post one report comment.",
   "author": {
     "name": "Lucas Loepke",

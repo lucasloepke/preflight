@@ -286,3 +286,33 @@ test('verify mode: one verifier per finding, never shown the fix diff', async ()
   assert.equal(result.fixDiffReviewed, true)
   for (const c of calls.filter(c => c.label.startsWith('resolved'))) assert.ok(!c.prompt.includes('fix.diff'))
 })
+
+test('coverage: reviewers with the tests lens answer per criterion; a named test wins', async () => {
+  const brief = { purpose: 'p', acceptance: ['a works', 'b works', 'c works'] }
+  const { result, calls } = await run({ brief }, label => {
+    if (label === 'does-it-work') return review([])
+    return review([], { coverage: [
+      { criterion: 1, covered: true, test: 'test/a.test.js › a works' },
+      { criterion: 2, covered: false },
+      { criterion: 3, covered: true }, // no test named: not evidence
+      { criterion: 9, covered: true, test: 'x' } // no such criterion
+    ] })
+  })
+  assert.deepEqual(result.coverage, { 'a works': 'covered', 'b works': 'uncovered' })
+  const maint = calls.find(c => c.label === 'honest-and-maintainable').prompt
+  assert.match(maint, /COVERAGE\. The acceptance criteria, numbered:\n1\. a works\n2\. b works\n3\. c works/)
+  assert.doesNotMatch(calls.find(c => c.label === 'does-it-work').prompt, /COVERAGE/)
+})
+
+test('a reduced finding remembers the severity the skeptic lowered it from', async () => {
+  const { result } = await run({}, shared([finding({ severity: 'blocking' })], [],
+    () => ({ verdict: 'reduced', reason: 'narrow', newSeverity: 'suggestion' })))
+  const f = result.findings[0]
+  assert.deepEqual([f.severity, f.checkedAs, f.raisedAs, f.skeptic], ['suggestion', 'blocking', 'blocking', 'reduced'])
+})
+
+test('the skeptic is told how to probe a test that cannot fail, outside the working tree', async () => {
+  const { calls } = await run({}, shared([finding()], []))
+  const skeptic = calls.find(c => c.label.startsWith('skeptic')).prompt
+  assert.match(skeptic, /neutralise the guarded code without touching the repository/)
+})

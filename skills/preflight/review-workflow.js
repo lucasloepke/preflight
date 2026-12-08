@@ -82,7 +82,7 @@ const LENS_BRIEF = {
   'correctness': 'Correctness and security — wrong logic, unhandled empty or missing values, boundary errors, concurrency and ordering faults, leaked resources, injection and authorisation holes.',
   'error-handling': 'Error handling — failures that are caught and hidden, fallbacks that mask a problem without a trace, errors that leave data half-written.',
   'callers': 'Impact on callers — look up every function, export, endpoint, type or config key the diff changes or removes across the repo. Report callers whose behaviour shifts (cite the caller\'s file and line in "observed"); do not report unaffected callers. Includes compatibility: public API, schema, migration, config or env changes with no migration path.',
-  'tests': 'Test adequacy — for each acceptance criterion in the brief, name the test that would fail if it broke, or report it uncovered; branches and error paths with no test; tests that cannot fail. Also deleted, skipped or loosened tests and assertions, lowered coverage thresholds, disabled lint rules.',
+  'tests': 'Test adequacy — for each acceptance criterion in the brief, name the test that would fail if it broke, or report it uncovered; branches and error paths with no test; tests that cannot fail. A test meant to cover a guard (a lock, a validation, an auth or permission check, a retry, an idempotency key) passes whether or not the guard exists unless it forces the case the guard is for — check that it does. Also deleted, skipped or loosened tests and assertions, lowered coverage thresholds, disabled lint rules.',
   'ai-failure-modes': `AI-code failure modes — work through the checklist in ${skillDir}/ai-failure-modes.md (read it first).`,
   'types': 'Data model and types — only when they change: states that should be impossible but are now representable, internals exposed to callers, types widened to silence an error.',
   'comments': 'Comments and docs — comments and docstrings near the change that no longer describe the code. Missing comments are not findings.',
@@ -153,6 +153,19 @@ const REVIEW_SCHEMA = {
       description: 'The specific attacks attempted, including the ones that found nothing'
     },
     findings: { type: 'array', items: FINDING_ITEM },
+    coverage: {
+      type: 'array',
+      description: 'Only with the tests lens: one entry per acceptance criterion, by its number',
+      items: {
+        type: 'object',
+        properties: {
+          criterion: { type: 'number', description: 'The criterion number, from 1, as listed' },
+          covered: { type: 'boolean', description: 'true when a test would fail if this criterion broke' },
+          test: { type: 'string', description: 'That test (file and name), when covered' }
+        },
+        required: ['criterion', 'covered']
+      }
+    },
     ...(SUPPRESSION_RULES.length ? {
       suppressed: {
         type: 'array',
@@ -421,7 +434,11 @@ Set needsDecision when the right fix depends on a product or design choice the b
 
 An empty findings list is a valid and expected result. Nothing here says a defect exists. Report what you can demonstrate — no more, no fewer.
 
-Whatever you find, list under attacksTried the specific attacks you attempted, including each one that failed to break anything ("null id passed to loadUser — guarded at users.ts:41").`
+Whatever you find, list under attacksTried the specific attacks you attempted, including each one that failed to break anything ("null id passed to loadUser — guarded at users.ts:41").${r.lenses.includes('tests') ? `
+
+COVERAGE. The acceptance criteria, numbered:
+${((A.brief && A.brief.acceptance) || []).map((a, i) => `${i + 1}. ${a}`).join('\n') || '(none)'}
+Under coverage, give one entry per criterion: covered (name the test that would fail if it broke) or not covered.` : ''}`
 }
 
 function skepticPrompt(f) {
@@ -429,6 +446,7 @@ function skepticPrompt(f) {
 
 ${READ_ONLY}
 Where it is safe and quick, reproduce the failure case (an existing test command, a one-off script outside the repo); otherwise settle it by reading the code.
+If the finding says a test cannot fail, or that a guard (a lock, a validation, an auth check) is not really tested, probe it: neutralise the guarded code without touching the repository — in a copy of the repo under a temporary directory, or with a throwaway stub or plugin kept outside the working tree — and rerun that test. If the test still passes with the guard gone, the finding is confirmed; if it fails, the test does cover the guard.
 
 FINDING ${f.id}
 - Location: ${f.file}${f.line ? `:${f.line}` : ''}
@@ -642,7 +660,7 @@ for (const f of fresh) {
   const reason = text(v.reason)
   if (v.verdict === 'rejected') { rejected.push({ ...f, skeptic: 'rejected', skepticReason: reason }); continue }
   if (v.verdict === 'reduced' && v.newSeverity in RANK && RANK[v.newSeverity] < RANK[f.severity]) {
-    kept.push({ ...f, severity: v.newSeverity, skeptic: 'reduced', skepticReason: reason })
+    kept.push({ ...f, severity: v.newSeverity, checkedAs: f.severity, skeptic: 'reduced', skepticReason: reason })
     continue
   }
   kept.push({ ...f, skeptic: v.verdict === 'unproven' ? 'unproven' : 'confirmed', skepticReason: reason })
@@ -674,4 +692,17 @@ const counts = {
 }
 log(`${counts.blocking} blocking · ${counts.important} important · ${counts.suggestion} suggestion · ${counts.nit} nit — ${counts.rejected} rejected by the skeptic`)
 
-return { mode, tier, lite: A.lite === true, reviewers, findings, collapsed, rejected, carried, suppressed, discarded, counts }
+// Acceptance coverage from the reviewers with the tests lens: covered when any
+// of them names a test that would fail, uncovered when one says none does.
+const acceptance = (A.brief && A.brief.acceptance) || []
+const coverage = {}
+plan.forEach((r, i) => {
+  for (const c of ((reviewResults[i] && reviewResults[i].coverage) || [])) {
+    const criterion = acceptance[Number(c.criterion) - 1]
+    if (!criterion) continue
+    if (c.covered === true && text(c.test)) coverage[criterion] = 'covered'
+    else if (c.covered === false && coverage[criterion] !== 'covered') coverage[criterion] = 'uncovered'
+  }
+})
+
+return { mode, tier, lite: A.lite === true, reviewers, findings, collapsed, rejected, carried, suppressed, discarded, coverage, counts }

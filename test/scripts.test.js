@@ -206,3 +206,25 @@ test('post-report: a lite report replaces a lite one, and a full report replaces
   assert.equal(fresh.status, 0, fresh.err)
   assert.match(fresh.log, /pr comment 7/)
 })
+
+test('gather: CI state comes from the checks themselves, whatever gh exits with', () => {
+  const ci = (checks, exit) => {
+    const { dir } = repo()
+    const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir }).toString().trim()
+    const gh = `case "$*" in
+  "pr view --json number,baseRefName"*) printf '7\\tmain\\tfeature/x\\t${head}\\tOPEN\\n' ;;
+  "pr view 7 --json number,title"*) echo '{}' ;;
+  "pr checks"*) printf '%s' '${checks}'; exit ${exit} ;;
+esac
+exit 0`
+    const out = path.join(tmp(), 'w')
+    execFileSync('bash', [path.join(SCRIPTS, 'gather.sh'), '--out', out], { cwd: dir, env: fakeGh(tmp(), gh), stdio: 'pipe' })
+    const meta = fs.readFileSync(path.join(out, 'meta.txt'), 'utf8')
+    return [meta.match(/^ci: (\w+)$/m)[1], meta.match(/^ciChecks: (\d+)$/m)[1], fs.existsSync(path.join(out, 'checks.json'))]
+  }
+  const failing = '[{"name":"test","state":"FAILURE","bucket":"fail","link":"x"}]'
+  assert.deepEqual(ci(failing, 1), ['current', '1', true])          // a failing check exits 1
+  assert.deepEqual(ci(failing.replace('FAILURE', 'PENDING').replace('fail', 'pending'), 8), ['current', '1', true]) // pending exits 8
+  assert.deepEqual(ci('[]', 0), ['none', '0', false])
+  assert.deepEqual(ci('no checks reported on the branch', 1), ['none', '0', false])
+})

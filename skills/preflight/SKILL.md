@@ -14,7 +14,7 @@ something. A run with no Blocking or Important findings is a normal,
 successful result — say so plainly.
 
 ```
-/preflight [<pr>] [--lite] [--dont-stop] [--update] [--dry-run] [--screenshots] [--brief <file>]
+/preflight [<pr>] [--lite] [--dont-stop] [--update] [--dry-run] [--proof] [--screenshots] [--brief <file>]
              [--description <file>] [--issue <file>]
 ```
 
@@ -25,6 +25,7 @@ successful result — say so plainly.
 | `--update` | After new pushes: re-verify open findings, review only new hunks |
 | `--dry-run` | Everything runs; the report is written to a file. No commit, push or post. Works with no PR |
 | `--lite` | A quick look that still posts: drafted brief used as is, one reviewer, no skeptics, tests, fixes or commits. Labelled, verdict never green. See *`--lite`* |
+| `--proof` | Show the Proof check and section in the report (changed tests failing on the base and passing on the head); missing proof then holds the verdict. Off by default |
 | `--screenshots` | For visual changes: start the app on base and head, capture before/after screenshots, publish them to a `preflight-assets` branch. Off by default |
 | `--brief <file>` | A pre-confirmed brief (JSON); the intent stop is skipped |
 | `--description <file>` | Branch with no PR only: the would-be PR title (first line) and body. Passed to `gather.sh` |
@@ -63,9 +64,9 @@ prints as `workDir`.
 
   `"status": "pending"` → for every entry in `pending`, start one
   general-purpose subagent — fresh, never a fork — all in one message so they
-  run in parallel, each with exactly this prompt and nothing else:
-  `Read the file <prompt> and carry out the instructions in it exactly. It is your whole task.`
-  When they have all finished, run the driver again. Repeat until
+  run in parallel, each with exactly that entry's `agentPrompt` and nothing
+  else. Then run the driver again with `--wait 900`: it waits for the agents'
+  answers and continues in the same call. Repeat until
   `"status": "done"`; the workflow's result is the `result` file. If a
   subagent finished without writing its answer, run once more with `--final`
   so it counts as failed rather than waiting forever. Anything under
@@ -146,12 +147,15 @@ node <skill>/scripts/run-checks.js --repo . --out <work>/checks --base <baseSha>
   author may proceed on red, and the report records that they did. Don't-stop
   mode: record it and continue. CI pending → continue; the report says so.
   Pre-existing and flaky failures are noted, never Blocking for this PR.
-- **Proof** follows the change kinds in the confirmed brief
+- **Proof** is shown in the report only with `--proof` (or `--screenshots`):
+  pass `showProof: true` then. Without it, still run `run-checks.js` with
+  `--proof-tests`, for the `passOnBase` lead below, but leave proof out of the
+  report. With it, it follows the change kinds in the confirmed brief
   (`depth-and-proof.md`): behaviour, API/CLI or refactor → `rows.proof` and
-  `proofMarkdown` (the report's Proof section). Visual → screenshots, below,
-  with `--screenshots`; without it, Proof `Not run`, "screenshots are off (run
-  with --screenshots)", which does not cap the verdict. Performance → the
-  measurement before and after, by hand. Only inert → `Not required`.
+  `proofMarkdown`. Visual → screenshots, below, with `--screenshots`; without
+  it, Proof `Not run`, "screenshots are off (run with --screenshots)", which
+  does not cap the verdict. Performance → the measurement before and after, by
+  hand. Only inert → `Not required`.
 - **Screenshots — only with `--screenshots`.** Without the flag, do not start
   the app, capture, or push an assets branch. With it, for visual changes: pick the start command (package
   scripts `dev` / `start`, README, CLAUDE.md) and the pages — every page the
@@ -192,9 +196,20 @@ Run the workflow with:
 exists; `suppressions` is the list from `suppressions.js list`.
 
 It returns `findings` (already checked by a skeptic where one was owed),
-`collapsed`, `rejected`, `carried`, `suppressed`, `discarded`, `reviewers` and
-`counts`. A reviewer in `counts.reviewersNotRun` is a check that did not run:
-say so in the report.
+`collapsed`, `rejected`, `carried`, `suppressed`, `discarded`, `coverage`
+(each acceptance criterion covered or not), `reviewers` and `counts`. A
+reviewer in `counts.reviewersNotRun` is a check that did not run: say so in
+the report.
+
+Then pin every finding's line to the file as it is now — reviewers sometimes
+cite a line from a diff hunk instead:
+
+```bash
+node <skill>/scripts/locate.js <work>/review/result.json --repo .
+```
+
+It rewrites the result in place: lines move to where the quoted code is, and a
+finding whose quote it cannot find is shown with an approximate line (`~`).
 
 ## 5. Triage
 
@@ -257,7 +272,9 @@ Write `<work>/report-input.json` — its fields are listed at the top of
 `<skill>/scripts/render-report.js`: the review workflow's result as it came
 back, one decision per finding (status from the closed vocabulary, with the
 verifier's evidence for `Fixed` and the author's reason for `Deferred` /
-`Declined`), every check's result, the confirmed brief and its coverage. Then:
+`Declined`), every check's result and the confirmed brief. Acceptance
+coverage comes from the review result; give `coverage` only to override it.
+Then:
 
 ```bash
 node <skill>/scripts/render-report.js <work>/report-input.json > <work>/report.md
@@ -282,7 +299,9 @@ through the workflow's `image-check` mode first; only `publish: true` images
 are published, and each withheld one is listed under `notVerified`.
 
 - **`--dry-run`:** stop here. Tell the author where `report.md` is and that
-  the fixes are uncommitted in the working tree.
+  the fixes are uncommitted in the working tree. To post it later as is:
+  `node <skill>/scripts/render-report.js <work>/report-input.json --as-posted > <work>/report.md`,
+  then `post-report.sh`.
 - **Default mode:** show the fix diff and the rendered comment, and ask once.
   On a yes: one commit per finding (message names the finding id), push, add
   each commit to its decision, set `headSha` to the new head (the fixes were

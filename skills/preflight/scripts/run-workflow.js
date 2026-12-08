@@ -5,13 +5,17 @@
 // replays every answer through the workflow, which may ask for more agents
 // (skeptics after reviewers). Repeat until the status is "done".
 //
-//   node run-workflow.js <args.json> <run-dir> [--final]
+//   node run-workflow.js <args.json> <run-dir> [--final] [--wait <seconds>]
 //
 // Prints one JSON object:
-//   {"status":"pending","pending":[{"label","prompt","answer"}],"invalid":[...]}
+//   {"status":"pending","pending":[{"label","prompt","answer","agentPrompt"}],"invalid":[...]}
+//   (agentPrompt is the exact text to give the subagent for that entry)
 //   {"status":"done","result":"<run-dir>/result.json","invalid":[...]}
 // --final   treat agents with no answer as failed instead of pending (use when
 //           a subagent finished without writing its answer)
+// --wait N  first wait up to N seconds for every agent already started (each
+//           prompt file in <run-dir>/prompts) to write its answer, then run —
+//           so one call can follow the agents instead of waiting for them separately
 // A malformed answer counts as a failed agent and is listed under "invalid".
 // A run-dir is tied to its args: reuse with different args is refused.
 'use strict'
@@ -23,7 +27,10 @@ function fail(msg) { process.stderr.write(`run-workflow: ${msg}\n`); process.exi
 
 const argv = process.argv.slice(2)
 const final = argv.includes('--final')
-const [argsFile, runDir] = argv.filter(a => a !== '--final')
+const waitAt = argv.indexOf('--wait')
+const waitSeconds = waitAt === -1 ? 0 : Number(argv[waitAt + 1])
+const [argsFile, runDir] = argv.filter((a, i) => a !== '--final' && (waitAt === -1 || (i !== waitAt && i !== waitAt + 1)))
+if (waitAt !== -1 && !(waitSeconds > 0)) fail('--wait needs a number of seconds')
 if (!argsFile || !runDir) fail('usage: run-workflow.js <args.json> <run-dir> [--final]')
 
 const skillDir = path.resolve(__dirname, '..')
@@ -49,6 +56,18 @@ const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
 const workflow = new AsyncFunction('args', 'agent', 'parallel', 'phase', 'log', src)
 
 const slug = label => label.replace(/[^a-zA-Z0-9-]+/g, '_')
+const agentPrompt = file => `Read the file ${file} and carry out the instructions in it exactly. It is your whole task.`
+
+// --wait: block until each started agent (a prompt file) has an answer file.
+let waitedOut = []
+if (waitSeconds > 0) {
+  const missing = () => fs.readdirSync(prompts).filter(f => f.endsWith('.md'))
+    .map(f => f.slice(0, -3)).filter(n => !fs.existsSync(path.join(answers, `${n}.json`)))
+  const until = Date.now() + waitSeconds * 1000
+  const sleep = new Int32Array(new SharedArrayBuffer(4))
+  while (missing().length && Date.now() < until) Atomics.wait(sleep, 0, 0, 2000)
+  waitedOut = missing()
+}
 const pending = []
 const invalid = []
 
@@ -75,7 +94,7 @@ That file is outside the repository and is the only file you may write. Then rep
 
 ${JSON.stringify(opts.schema, null, 2)}
 `)
-  pending.push({ label: opts.label, prompt: file, answer })
+  pending.push({ label: opts.label, prompt: file, answer, agentPrompt: agentPrompt(file) })
   return null
 }
 
@@ -84,7 +103,7 @@ const log = m => process.stderr.write(`${m}\n`)
 
 workflow(args, agent, parallel, () => {}, log).then(result => {
   if (pending.length) {
-    process.stdout.write(`${JSON.stringify({ status: 'pending', pending, invalid }, null, 2)}\n`)
+    process.stdout.write(`${JSON.stringify({ status: 'pending', pending, invalid, ...(waitedOut.length ? { stillWaiting: waitedOut } : {}) }, null, 2)}\n`)
     return
   }
   const out = path.join(runDir, 'result.json')

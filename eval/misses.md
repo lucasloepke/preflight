@@ -7,5 +7,4 @@ change catches the miss without raising noise.
 
 | Date | PR | What slipped through | Lens that should have caught it | Why it did not | Fixture branch |
 |---|---|---|---|---|---|
-
-None recorded yet.
+| 2026-12-08 | a private repo's PR (idempotency key + migration) | A concurrency test claimed to cover an advisory lock, but its threads only synchronised at start: with every lock call stubbed out it still passed 6 of 6 times | tests | Reviewers flagged *missing* tests, not a test that passes without the guard; the closest finding was about lock release | to do |
